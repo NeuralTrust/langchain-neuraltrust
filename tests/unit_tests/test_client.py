@@ -4,7 +4,7 @@ import httpx
 import pytest
 import respx
 
-from langchain_neuraltrust._client import TrustGuardClient
+from langchain_neuraltrust._client import TrustGuardClient, _retry_delay
 from langchain_neuraltrust._types import (
     AUTH_FAILED,
     ENTITLEMENTS,
@@ -145,6 +145,57 @@ def test_429_then_allow_succeeds() -> None:
     )
     verdict = _client().evaluate(_body())
     assert verdict.status == "allow"
+
+
+@pytest.mark.parametrize("retry_after", ["-5", "nan", "inf", "-inf"])
+@respx.mock
+def test_invalid_retry_after_falls_back_to_backoff(
+    retry_after: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    slept: list[float] = []
+    monkeypatch.setattr("langchain_neuraltrust._client.time.sleep", slept.append)
+    respx.post(URL).mock(
+        side_effect=[
+            httpx.Response(429, headers={"Retry-After": retry_after}),
+            httpx.Response(200, json={"status": "allow"}),
+        ]
+    )
+    verdict = _client().evaluate(_body())
+    assert verdict.status == "allow"
+    assert slept == [0.25]
+
+
+@pytest.mark.parametrize("retry_after", ["-5", "nan", "inf", "-inf"])
+@respx.mock
+async def test_aevaluate_invalid_retry_after_falls_back_to_backoff(
+    retry_after: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    slept: list[float] = []
+
+    async def _record(delay: float) -> None:
+        slept.append(delay)
+
+    monkeypatch.setattr("langchain_neuraltrust._client.asyncio.sleep", _record)
+    respx.post(URL).mock(
+        side_effect=[
+            httpx.Response(429, headers={"Retry-After": retry_after}),
+            httpx.Response(200, json={"status": "allow"}),
+        ]
+    )
+    verdict = await _client().aevaluate(_body())
+    assert verdict.status == "allow"
+    assert slept == [0.25]
+
+
+@pytest.mark.parametrize(
+    ("retry_after", "expected"),
+    [("0", 0.0), ("0.5", 0.5), ("3", 3.0), ("10", 5.0)],
+)
+def test_valid_retry_after_is_honored_and_capped(
+    retry_after: str, expected: float
+) -> None:
+    response = httpx.Response(429, headers={"Retry-After": retry_after})
+    assert _retry_delay(response, 0) == expected
 
 
 @respx.mock
