@@ -63,4 +63,4 @@ jobs:
 
   pr_metadata_validation:
     if: github.event_name == 'pull_request'
-    uses: NeuralTrust/workflows/.github/workflows/pr-metadata.yml@ab9c0eda7ab13a6a7df5d04ecc048651c46c18cf
+    uses: NeuralTrust/workflows/.github/workflows/pr-metadata.yml@a3cc599debe4cc5c40079de30f1769c994a8fa3d
