@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import math
 import ssl
 import threading
 import time
@@ -115,9 +116,12 @@ def _retry_delay(response: httpx.Response, attempt: int) -> float:
     raw = response.headers.get("Retry-After")
     if isinstance(raw, str):
         try:
-            return min(float(raw), 5.0)
+            delay = float(raw)
         except ValueError:
             pass
+        else:
+            if math.isfinite(delay) and delay >= 0:
+                return min(delay, 5.0)
     backoff = 0.25 * (2**attempt)
     capped = 2.0 if backoff > 2.0 else backoff
     return float(capped)
