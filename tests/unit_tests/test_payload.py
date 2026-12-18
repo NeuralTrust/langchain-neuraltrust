@@ -1,12 +1,19 @@
 from __future__ import annotations
 
 import pytest
-from langchain.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
+from langchain.messages import (
+    AIMessage,
+    HumanMessage,
+    RemoveMessage,
+    SystemMessage,
+    ToolMessage,
+)
 from langchain_core.messages import ChatMessage
 
 from langchain_neuraltrust._payload import (
     apply_transform_to_messages,
     apply_transform_to_tool_call,
+    end_messages,
     extract_input_payload,
     extract_output_payload,
     extract_tool_call_payload,
@@ -551,3 +558,46 @@ def test_tool_result_indices_include_noncontiguous_tools() -> None:
     payload = extract_tool_results_payload(messages)
     assert payload is not None
     assert [item["content"] for item in payload["messages"]] == ["one", "two"]
+
+
+def test_end_messages_removes_targets_by_id() -> None:
+    messages = [
+        SystemMessage(content="sys", id="sys"),
+        HumanMessage(content="h1", id="h1"),
+        AIMessage(content="a1", id="a1"),
+        HumanMessage(content="h2", id="h2"),
+    ]
+    result = end_messages(messages, (0, 3), "blocked")
+    assert [type(message) for message in result] == [RemoveMessage, AIMessage]
+    assert result[0].id == "h2"
+    assert result[1].content == "blocked"
+    assert result[1].tool_calls == []
+
+
+def test_end_messages_neutralizes_targets_without_id() -> None:
+    # Newer langchain-core assigns ids on construction; strip it to exercise the
+    # fallback for messages that arrive without one.
+    unsafe = HumanMessage(content="unsafe").model_copy(update={"id": None})
+    assert unsafe.id is None
+    messages = [
+        SystemMessage(content="sys", id="sys"),
+        HumanMessage(content="h1", id="h1"),
+        unsafe,
+        AIMessage(content="also unsafe", id="a2"),
+    ]
+    result = end_messages(messages, (0, 2, 3), "blocked")
+    # One id-less target is enough to neutralize every target, id'd ones too.
+    assert not any(isinstance(message, RemoveMessage) for message in result)
+    assert [message.content for message in result] == [
+        "sys",
+        "h1",
+        "blocked",
+        "blocked",
+        "blocked",
+    ]
+    assert result[0].id == "sys"
+    assert result[1].id == "h1"
+    assert isinstance(result[2], HumanMessage)
+    assert result[2].id
+    assert result[3].id == "a2"
+    assert type(result[4]) is AIMessage
