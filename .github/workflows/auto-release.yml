@@ -22,7 +22,7 @@ permissions:
 
 jobs:
   release:
-    uses: NeuralTrust/workflows/.github/workflows/ai-release-bump.yml@ab9c0eda7ab13a6a7df5d04ecc048651c46c18cf
+    uses: NeuralTrust/workflows-oss/.github/workflows/ai-release-bump.yml@v1.0.0
     with:
       initial_version: v0.1.0
       update_changelog: false
