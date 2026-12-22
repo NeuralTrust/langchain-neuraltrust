@@ -46,6 +46,30 @@ def _state(*messages: Any) -> dict[str, Any]:
     return {"messages": list(messages)}
 
 
+def _assert_ended(result: Any, text: str, *originals: Any) -> None:
+    """Assert a fail-closed ``end`` update, whatever ids the messages carry.
+
+    Each original must be removed by id, or (when it has no id) replaced by a
+    neutralized copy, before the terminal blocked ``AIMessage``. Pass every
+    message of the state: all must be blocked, non-system targets whose ids are
+    either all set or all missing.
+    """
+    assert result is not None
+    assert result["jump_to"] == "end"
+    *before, terminal = result["messages"]
+    assert type(terminal) is AIMessage
+    assert terminal.content == text
+    assert terminal.tool_calls == []
+    for original, entry in zip(originals, before, strict=True):
+        if original.id:
+            assert isinstance(entry, RemoveMessage)
+            assert entry.id == original.id
+        else:
+            assert not isinstance(entry, RemoveMessage)
+            assert entry.id
+            assert entry.content == text
+
+
 def _allow() -> httpx.Response:
     return httpx.Response(200, json={"status": "allow"})
 
@@ -146,6 +170,65 @@ def test_report_fires_callback_and_attaches_metadata() -> None:
     assert updated.id == "hm-1"
     assert updated.additional_kwargs["trustguard"]["status"] == "report"
     assert updated.additional_kwargs["trustguard"]["trace_id"] == "tr-r"
+    assert updated.additional_kwargs["trustguard"]["findings"] == [{"id": 1}]
+
+
+_SKIP_FINDING: dict[str, object] = {
+    "source": {"kind": "gate", "gate_name": "Skip internal health checks"},
+    "signal": {"type": "gate_skip"},
+    "outcome": {"action": "skip"},
+}
+_REPORT_FINDING: dict[str, object] = {
+    "source": {"kind": "gate", "gate_name": "Report internal consumers"},
+    "signal": {"type": "gate_report"},
+    "outcome": {"action": "report"},
+}
+
+
+@respx.mock
+def test_skip_input_returns_none_without_callback() -> None:
+    seen: list[str] = []
+    respx.post(URL).mock(
+        return_value=_status("skip", findings=[_SKIP_FINDING], trace_id="tr-s")
+    )
+    result = _mw(
+        on_violation=lambda verdict, _stage: seen.append(verdict.status)
+    ).before_model(
+        _state(HumanMessage(content="hi", id="hm-1")),
+        runtime=None,  # type: ignore[arg-type]
+    )
+    assert result is None
+    assert seen == []
+
+
+@respx.mock
+def test_skip_after_report_stores_findings_without_callback() -> None:
+    seen: list[str] = []
+    findings = [_REPORT_FINDING, _SKIP_FINDING]
+    respx.post(URL).mock(
+        return_value=_status(
+            "skip", findings=findings, trace_id="tr-s", request_id="rq-s"
+        )
+    )
+    human = HumanMessage(content="hi", id="hm-1")
+    result = _mw(
+        on_violation=lambda verdict, _stage: seen.append(verdict.status)
+    ).before_model(
+        _state(human),
+        runtime=None,  # type: ignore[arg-type]
+    )
+    assert seen == []
+    assert result is not None
+    assert "jump_to" not in result
+    updated = result["messages"][0]
+    assert updated.id == "hm-1"
+    assert updated.content == "hi"
+    assert updated.additional_kwargs["trustguard"] == {
+        "status": "skip",
+        "trace_id": "tr-s",
+        "request_id": "rq-s",
+        "findings": findings,
+    }
 
 
 @respx.mock
@@ -270,10 +353,9 @@ def test_unusable_transform_fails_closed() -> None:
     respx.post(URL).mock(
         return_value=_status("transform", transformed_payload={"messages": []})
     )
-    result = _mw().before_model(_state(HumanMessage(content="hi")), runtime=None)  # type: ignore[arg-type]
-    assert result is not None
-    assert result["jump_to"] == "end"
-    assert result["messages"][0].content == TRANSFORM_MISSING
+    human = HumanMessage(content="hi")
+    result = _mw().before_model(_state(human), runtime=None)  # type: ignore[arg-type]
+    _assert_ended(result, TRANSFORM_MISSING, human)
 
 
 @respx.mock
@@ -300,22 +382,21 @@ def test_multiblock_input_transform_fails_closed() -> None:
 @respx.mock
 def test_http_errors_always_fail_closed(status_code: int, message: str) -> None:
     respx.post(URL).mock(return_value=httpx.Response(status_code, text="x"))
+    human = HumanMessage(content="hi")
     result = _mw(unreachable_fallback="fail_open").before_model(
-        _state(HumanMessage(content="hi")),
+        _state(human),
         runtime=None,  # type: ignore[arg-type]
     )
-    assert result is not None
-    assert result["jump_to"] == "end"
-    assert result["messages"][0].content == message
+    _assert_ended(result, message, human)
 
 
 @pytest.mark.parametrize("status_code", [502, 504])
 @respx.mock
 def test_unreachable_http_fail_closed(status_code: int) -> None:
     respx.post(URL).mock(return_value=httpx.Response(status_code, text="x"))
-    result = _mw().before_model(_state(HumanMessage(content="hi")), runtime=None)  # type: ignore[arg-type]
-    assert result is not None
-    assert result["messages"][0].content == UNREACHABLE
+    human = HumanMessage(content="hi")
+    result = _mw().before_model(_state(human), runtime=None)  # type: ignore[arg-type]
+    _assert_ended(result, UNREACHABLE, human)
 
 
 @pytest.mark.parametrize("status_code", [502, 504])
@@ -344,20 +425,20 @@ def test_timeout_fail_open() -> None:
 @respx.mock
 def test_connect_error_fail_closed() -> None:
     respx.post(URL).mock(side_effect=httpx.ConnectError("c"))
-    result = _mw().before_model(_state(HumanMessage(content="hi")), runtime=None)  # type: ignore[arg-type]
-    assert result is not None
-    assert result["messages"][0].content == UNREACHABLE
+    human = HumanMessage(content="hi")
+    result = _mw().before_model(_state(human), runtime=None)  # type: ignore[arg-type]
+    _assert_ended(result, UNREACHABLE, human)
 
 
 @respx.mock
 def test_non_json_200_not_forgiven_by_fail_open() -> None:
     respx.post(URL).mock(return_value=httpx.Response(200, text="nope"))
+    human = HumanMessage(content="hi")
     result = _mw(unreachable_fallback="fail_open").before_model(
-        _state(HumanMessage(content="hi")),
+        _state(human),
         runtime=None,  # type: ignore[arg-type]
     )
-    assert result is not None
-    assert result["messages"][0].content == UNKNOWN_VERDICT
+    _assert_ended(result, UNKNOWN_VERDICT, human)
 
 
 @respx.mock
@@ -377,9 +458,9 @@ def test_unexpected_exception_fails_closed(monkeypatch: pytest.MonkeyPatch) -> N
         raise RuntimeError("unexpected")
 
     monkeypatch.setattr(mw._client, "evaluate", boom)
-    result = mw.before_model(_state(HumanMessage(content="hi")), runtime=None)  # type: ignore[arg-type]
-    assert result is not None
-    assert result["messages"][0].content == REQUEST_FAILED
+    human = HumanMessage(content="hi")
+    result = mw.before_model(_state(human), runtime=None)  # type: ignore[arg-type]
+    _assert_ended(result, REQUEST_FAILED, human)
 
 
 @pytest.mark.asyncio
@@ -678,24 +759,23 @@ def test_tool_results_fail_closed_error_keeps_stage() -> None:
 @respx.mock
 def test_protocol_error_not_forgiven_by_fail_open() -> None:
     respx.post(URL).mock(side_effect=httpx.RemoteProtocolError("bad"))
+    human = HumanMessage(content="hi")
     result = _mw(unreachable_fallback="fail_open").before_model(
-        _state(HumanMessage(content="hi")),
+        _state(human),
         runtime=None,  # type: ignore[arg-type]
     )
-    assert result is not None
-    assert result["jump_to"] == "end"
-    assert result["messages"][0].content == REQUEST_FAILED
+    _assert_ended(result, REQUEST_FAILED, human)
 
 
 @respx.mock
 def test_decoding_error_not_forgiven_by_fail_open() -> None:
     respx.post(URL).mock(side_effect=httpx.DecodingError("bad encoding"))
+    human = HumanMessage(content="hi")
     result = _mw(unreachable_fallback="fail_open").before_model(
-        _state(HumanMessage(content="hi")),
+        _state(human),
         runtime=None,  # type: ignore[arg-type]
     )
-    assert result is not None
-    assert result["messages"][0].content == UNKNOWN_VERDICT
+    _assert_ended(result, UNKNOWN_VERDICT, human)
 
 
 @respx.mock
