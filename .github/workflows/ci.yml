@@ -1,6 +1,5 @@
 # CI for PRs and default-branch pushes.
-# Uses NeuralTrust/workflows reusable jobs, pinned to a SHA of
-# NeuralTrust/workflows@main.
+# Uses NeuralTrust/workflows-oss reusable jobs, pinned to a release tag.
 
 name: CI
 
@@ -31,7 +30,7 @@ permissions:
 jobs:
   lint:
     if: github.event.action != 'edited'
-    uses: NeuralTrust/workflows/.github/workflows/tests.yml@ab9c0eda7ab13a6a7df5d04ecc048651c46c18cf
+    uses: NeuralTrust/workflows-oss/.github/workflows/tests.yml@v1.0.0
     with:
       language: python
       language_version: "3.12"
@@ -41,7 +40,7 @@ jobs:
 
   security:
     if: github.event.action != 'edited'
-    uses: NeuralTrust/workflows/.github/workflows/sast.yml@ab9c0eda7ab13a6a7df5d04ecc048651c46c18cf
+    uses: NeuralTrust/workflows-oss/.github/workflows/sast.yml@v1.0.0
     with:
       bandit_enabled: true
       bandit_path: langchain_neuraltrust
@@ -53,7 +52,7 @@ jobs:
       fail-fast: false
       matrix:
         language_version: ["3.10", "3.11", "3.12", "3.13", "3.14"]
-    uses: NeuralTrust/workflows/.github/workflows/tests.yml@ab9c0eda7ab13a6a7df5d04ecc048651c46c18cf
+    uses: NeuralTrust/workflows-oss/.github/workflows/tests.yml@v1.0.0
     with:
       language: python
       language_version: ${{ matrix.language_version }}
@@ -63,4 +62,4 @@ jobs:
 
   pr_metadata_validation:
     if: github.event_name == 'pull_request'
-    uses: NeuralTrust/workflows/.github/workflows/pr-metadata.yml@a3cc599debe4cc5c40079de30f1769c994a8fa3d
+    uses: NeuralTrust/workflows-oss/.github/workflows/pr-metadata.yml@v1.0.0
