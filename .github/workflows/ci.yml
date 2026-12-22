@@ -1,14 +1,15 @@
-# CI for PRs and default-branch pushes.
+# CI for PRs and pushes to main and develop.
 # Uses NeuralTrust/workflows-oss reusable jobs, pinned to a release tag.
+# Read-only by default; each job is granted only what its reusable workflow needs.
 
 name: CI
 
 on:
   workflow_dispatch:
   push:
-    branches: [main, master, develop]
+    branches: [main, develop]
   pull_request:
-    branches: [main, master, develop]
+    branches: [main, develop]
     types:
       - opened
       - reopened
@@ -21,15 +22,13 @@ concurrency:
 
 permissions:
   contents: read
-  pull-requests: write
-  checks: read
-  security-events: write
-  actions: write
-  id-token: write
 
 jobs:
   lint:
     if: github.event.action != 'edited'
+    permissions:
+      contents: read
+      id-token: write # Required by the reusable Python job.
     uses: NeuralTrust/workflows-oss/.github/workflows/tests.yml@v1.0.0
     with:
       language: python
@@ -40,6 +39,9 @@ jobs:
 
   security:
     if: github.event.action != 'edited'
+    permissions:
+      contents: read
+      pull-requests: write # Trivy findings comment on the PR.
     uses: NeuralTrust/workflows-oss/.github/workflows/sast.yml@v1.0.0
     with:
       bandit_enabled: true
@@ -52,6 +54,9 @@ jobs:
       fail-fast: false
       matrix:
         language_version: ["3.10", "3.11", "3.12", "3.13", "3.14"]
+    permissions:
+      contents: read
+      id-token: write # Required by the reusable Python job.
     uses: NeuralTrust/workflows-oss/.github/workflows/tests.yml@v1.0.0
     with:
       language: python
@@ -62,4 +67,7 @@ jobs:
 
   pr_metadata_validation:
     if: github.event_name == 'pull_request'
+    permissions:
+      contents: read
+      pull-requests: read
     uses: NeuralTrust/workflows-oss/.github/workflows/pr-metadata.yml@v1.0.0
