@@ -107,6 +107,7 @@ def test_input_body_shape() -> None:
     assert parsed["protocol"] == "llm"
     assert parsed["collector_key"] == "tgcol_test"
     assert parsed["session_id"] == "sess-1"
+    assert parsed["attributes"]["source"] == {"application": "langchain"}
     assert parsed["attributes"]["model"]["name"] == "gpt-4o-mini"
     assert parsed["payload"]["messages"][0]["content"] == "hello"
     assert parsed["payload"]["tools"][0]["function"]["name"] == "search"

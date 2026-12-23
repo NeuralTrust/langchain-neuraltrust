@@ -51,6 +51,9 @@ from langchain_neuraltrust._types import (
     ViolationStage,
 )
 
+# Names the sender, so TrustGuard can tell LangChain requests from other callers'.
+SOURCE_APPLICATION = "langchain"
+
 OnViolation = Callable[[TrustGuardVerdict, ViolationStage], None]
 ToolCallResult = ToolMessage | Command[Any]
 ToolHandler = Callable[[ToolCallRequest], ToolCallResult]
@@ -254,6 +257,7 @@ class TrustGuardMiddleware(AgentMiddleware[AgentState[Any], Any, Any]):
             "protocol": "llm",
             "attributes": {
                 "content_type": "application/json",
+                "source": {"application": SOURCE_APPLICATION},
                 "model": {"name": self._model_name(runtime)},
             },
         }
