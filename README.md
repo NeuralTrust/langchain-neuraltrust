@@ -55,6 +55,7 @@ Call `close()` after `invoke`, or `await aclose()` after `ainvoke`, when the mid
 | `allow` | Continue |
 | `skip` | Continue untouched. An earlier Report finding is stored on `additional_kwargs["trustguard"]` and does not fire `on_violation` |
 | `report` | Continue. Fires `on_violation` and stores findings on `additional_kwargs["trustguard"]` |
+| `ask` | Continue like `report`: an agent run has no one to ask. Applies the rewrite when the verdict carries one. Use `block` in the policy to stop it |
 | `block` | Honors `exit_behavior` |
 | `transform` | Rewrites the matching messages **preserving `message.id`** so LangChain replaces instead of appending |
 
