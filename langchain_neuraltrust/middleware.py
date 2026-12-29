@@ -109,7 +109,8 @@ def _context_value(runtime: object | None, name: str) -> str:
     return value if isinstance(value, str) else ""
 
 
-class TrustGuardMiddleware(AgentMiddleware[AgentState[Any], Any, Any]):
+# Two type arguments on purpose: LangChain before 1.2.9 rejects a third at import.
+class TrustGuardMiddleware(AgentMiddleware[AgentState[Any], Any]):
     """Evaluate LangChain agent traffic with NeuralTrust TrustGuard.
 
     Runs ``before_model`` / ``after_model`` (and their async twins) against
