@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from typing import get_args
+import ast
+import inspect
 
 from langchain_neuraltrust import TrustGuardMiddleware
 from langchain_neuraltrust import __all__ as exported
@@ -41,5 +42,7 @@ def test_public_names_are_importable() -> None:
 
 def test_middleware_passes_two_type_arguments() -> None:
     # LangChain 1.0 to 1.2.8 rejects a third one, and the package fails to import.
-    (base,) = TrustGuardMiddleware.__orig_bases__  # type: ignore[attr-defined]
-    assert len(get_args(base)) == 2
+    # Read from the source: at runtime, newer versions fill in the default third one.
+    tree = ast.parse(inspect.getsource(TrustGuardMiddleware))
+    (base,) = tree.body[0].bases  # type: ignore[attr-defined]
+    assert len(base.slice.elts) == 2
