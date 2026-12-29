@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+from typing import get_args
+
+from langchain_neuraltrust import TrustGuardMiddleware
 from langchain_neuraltrust import __all__ as exported
 
 EXPECTED_ALL = [
@@ -34,3 +37,9 @@ def test_public_names_are_importable() -> None:
 
     for name in EXPECTED_ALL:
         assert hasattr(pkg, name)
+
+
+def test_middleware_passes_two_type_arguments() -> None:
+    # LangChain 1.0 to 1.2.8 rejects a third one, and the package fails to import.
+    (base,) = TrustGuardMiddleware.__orig_bases__  # type: ignore[attr-defined]
+    assert len(get_args(base)) == 2
