@@ -200,10 +200,9 @@ def test_skip_status_is_accepted(findings: list[dict[str, object]]) -> None:
     assert verdict.trace_id == "tr-skip"
 
 
-@pytest.mark.parametrize("status", ["maybe", "ask"])
 @respx.mock
-def test_unknown_status_is_unknown_verdict(status: str) -> None:
-    respx.post(URL).mock(return_value=httpx.Response(200, json={"status": status}))
+def test_unknown_status_is_unknown_verdict() -> None:
+    respx.post(URL).mock(return_value=httpx.Response(200, json={"status": "maybe"}))
     with pytest.raises(TrustGuardUnknownVerdictError, match=UNKNOWN_VERDICT):
         _client().evaluate(_body())
 

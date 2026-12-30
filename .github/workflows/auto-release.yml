@@ -8,7 +8,7 @@ name: Auto Release
 
 on:
   push:
-    branches: [main, master]
+    branches: [main]
     paths-ignore:
       - ".github/**"
       - "README.md"

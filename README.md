@@ -4,6 +4,8 @@ LangChain 1.x middleware for [NeuralTrust TrustGuard](https://neuraltrust.ai). E
 
 ## Install
 
+Requires Python 3.11+ and LangChain 1.x.
+
 ```bash
 pip install langchain-neuraltrust
 ```
@@ -55,6 +57,7 @@ Call `close()` after `invoke`, or `await aclose()` after `ainvoke`, when the mid
 | `allow` | Continue |
 | `skip` | Continue untouched. An earlier Report finding is stored on `additional_kwargs["trustguard"]` and does not fire `on_violation` |
 | `report` | Continue. Fires `on_violation` and stores findings on `additional_kwargs["trustguard"]` |
+| `ask` | Continue like `report`: an agent run has no one to ask. Applies the rewrite when the verdict carries one. Use `block` in the policy to stop it |
 | `block` | Honors `exit_behavior` |
 | `transform` | Rewrites the matching messages **preserving `message.id`** so LangChain replaces instead of appending |
 
@@ -70,7 +73,7 @@ Call `close()` after `invoke`, or `await aclose()` after `ainvoke`, when the mid
 
 ## Fail-closed
 
-`unreachable_fallback` applies only to connect errors, timeouts, HTTP 502/504, and HTTP 429 after retries are exhausted. Those statuses are retried with backoff (honoring `Retry-After` when present) before the fallback is applied.
+`unreachable_fallback` (`fail_closed` by default, or `fail_open`) applies only to connect errors, timeouts, HTTP 502/504, and HTTP 429 after retries are exhausted. Those statuses are retried with backoff (honoring `Retry-After` when present) before the fallback is applied.
 
 HTTP 401/403, 503 entitlements, other 4xx/5xx, non-JSON 200, unknown verdicts, and unusable transforms always fail closed — including when `unreachable_fallback="fail_open"`.
 
@@ -87,6 +90,8 @@ Transforms fail closed when they:
 `after_model` sees the assembled `AIMessage` after the model call finishes. Token-level streaming is not evaluated mid-stream. Do not rely on this middleware to redact tokens as they leave the provider.
 
 ## Hooks
+
+`check_input` and `check_output` are on by default; `check_tool_results` and `check_tool_calls` are off.
 
 | Flag | Hook |
 |---|---|
@@ -108,6 +113,6 @@ make typing
 make test-unit
 ```
 
-Releases follow the TrustTest flow with PyPI for published versions. Push to `main` (or `master`) runs an AI semver bump of `langchain_neuraltrust/_version.py`, creates a GitHub Release, and publishes that tag to [PyPI](https://pypi.org/project/langchain-neuraltrust/).
+Push to `main` runs an AI semver bump of `langchain_neuraltrust/_version.py`, creates a GitHub Release, and publishes that tag to [PyPI](https://pypi.org/project/langchain-neuraltrust/).
 
 Live tests against the prod demo tenant run only when `tests/integration_tests/.creds.json` is present (gitignored). The `langchain-demo-*` collectors reuse the demo policies: allow is a no-op, block/report trigger on the keyword `forbidden`, and transform redacts an SSN such as `123-45-6789`.

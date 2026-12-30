@@ -107,6 +107,7 @@ def test_input_body_shape() -> None:
     assert parsed["protocol"] == "llm"
     assert parsed["collector_key"] == "tgcol_test"
     assert parsed["session_id"] == "sess-1"
+    assert parsed["attributes"]["source"] == {"application": "langchain"}
     assert parsed["attributes"]["model"]["name"] == "gpt-4o-mini"
     assert parsed["payload"]["messages"][0]["content"] == "hello"
     assert parsed["payload"]["tools"][0]["function"]["name"] == "search"
@@ -171,6 +172,20 @@ def test_report_fires_callback_and_attaches_metadata() -> None:
     assert updated.additional_kwargs["trustguard"]["status"] == "report"
     assert updated.additional_kwargs["trustguard"]["trace_id"] == "tr-r"
     assert updated.additional_kwargs["trustguard"]["findings"] == [{"id": 1}]
+
+
+@respx.mock
+def test_ask_continues_like_report() -> None:
+    seen: list[tuple[str, str]] = []
+    respx.post(URL).mock(return_value=_status("ask", findings=[{"id": 1}]))
+    result = _mw(on_violation=lambda v, s: seen.append((v.status, s))).before_model(
+        _state(HumanMessage(content="hi", id="hm-1")),
+        runtime=None,  # type: ignore[arg-type]
+    )
+    assert seen == [("ask", "input")]
+    assert result is not None
+    assert result["messages"][0].content == "hi"
+    assert result["messages"][0].additional_kwargs["trustguard"]["status"] == "ask"
 
 
 _SKIP_FINDING: dict[str, object] = {
@@ -303,11 +318,12 @@ def test_block_output_end() -> None:
     )
 
 
+@pytest.mark.parametrize("status", ["transform", "ask"])
 @respx.mock
-def test_transform_input_preserves_id() -> None:
+def test_transform_input_preserves_id(status: str) -> None:
     respx.post(URL).mock(
         return_value=_status(
-            "transform",
+            status,
             transformed_payload={"messages": [{"role": "user", "content": "[REDACTED]"}]},
         )
     )

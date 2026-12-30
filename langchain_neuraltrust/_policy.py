@@ -11,6 +11,7 @@ from langchain_neuraltrust._types import (
     BLOCKED,
     REQUEST_FAILED,
     STATUS_ALLOW,
+    STATUS_ASK,
     STATUS_BLOCK,
     STATUS_REPORT,
     STATUS_SKIP,
@@ -62,6 +63,8 @@ def classify_verdict(verdict: TrustGuardVerdict) -> Outcome:
 
     ``skip`` continues like ``allow``. When a Report finding is already in that
     response, the findings are recorded and ``on_violation`` is not fired.
+    ``ask`` continues like ``report``, because an agent run has no one to ask, and
+    applies the mask when another policy put one on the same content.
     """
     status = verdict.status
     if status == STATUS_ALLOW:
@@ -72,6 +75,11 @@ def classify_verdict(verdict: TrustGuardVerdict) -> Outcome:
         return Outcome(kind="allow", verdict=verdict)
     if status == STATUS_REPORT:
         return Outcome(kind="report", verdict=verdict, fire=True)
+    if status == STATUS_ASK:
+        masked = verdict.transformed_payload is not None
+        return Outcome(
+            kind="transform" if masked else "report", verdict=verdict, fire=True
+        )
     if status == STATUS_BLOCK:
         return Outcome(kind="block", text=block_text(verdict), verdict=verdict, fire=True)
     if status == STATUS_TRANSFORM:
